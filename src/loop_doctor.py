@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import shutil
@@ -11,7 +12,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from runtime_store import find_zombie_runs, list_run_index
+from runtime_store import derive_run_status, find_zombie_runs, list_run_index
 
 OK = "✓"
 WARN = "⚠"
@@ -137,9 +138,41 @@ def check_maven_runtime() -> CheckResult:
     )
 
 
+def _stale_running_runs(hours: float = 1.0) -> list[str]:
+    """蔚 2026-12-02 单1：RUNNING 且超 hours 小时未终态——新鲜尸体扫描（与 status
+    活性提示同口径的 1h 警告线；7 天以上归 find_zombie_runs 的僵尸档）。"""
+    index = list_run_index()
+    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
+    stale: list[str] = []
+    for run_id, entry in index.items():
+        if derive_run_status(entry) != "running":
+            continue
+        try:
+            started = dt.datetime.fromisoformat(entry.created_at)
+        except ValueError:
+            continue
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=dt.timezone.utc)
+        if started < cutoff:
+            stale.append(run_id)
+    return stale
+
+
 def check_zombie_runs() -> CheckResult:
-    """蔚 11-03 工单#1：RUNNING 超 7 天的僵尸计数——孤儿 run 永无出口的反面镜子。"""
+    """蔚 11-03 工单#1：RUNNING 超 7 天的僵尸计数——孤儿 run 永无出口的反面镜子。
+    蔚 2026-12-02 单1：加 >1h WARN 档——新鲜尸体（1h-7d）此前 doctor 报 0✓ 假阴性
+    安慰，与 status 的 ⚠ 活性提示分裂（同一具尸体两套口径）。标本：143.7h 悬挂。"""
     zombies = find_zombie_runs()
+    if not zombies:
+        stale = [r for r in _stale_running_runs(1.0) if r not in set(zombies)]
+        if stale:
+            return CheckResult(
+                "zombie runs",
+                WARN,
+                f"{len(stale)} 个 RUNNING 超 1h 无终态（新鲜尸体——status 已带 ⚠ 活性提示同口径）："
+                + " ".join(stale[:3])
+                + (" …" if len(stale) > 3 else ""),
+            )
     if not zombies:
         return CheckResult("zombie runs", OK, "0（RUNNING 超 7 天）")
     preview = ", ".join(run_id for run_id, _, _ in zombies[:3])

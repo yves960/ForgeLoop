@@ -278,10 +278,11 @@ def execute_run(options: RunOptions) -> int:
             return _execute_active_run(prepared, worktree)
         except UnsafeRuntimePathError:
             return persist_unsafe_runtime(prepared, worktree)
-        except RunEnvironmentError:
+        except RunEnvironmentError as exc:
             # 蔚 2026-11-26 N2：环境类错误落 ENVIRONMENT 终态（区别于通用 ERROR）——
             # run.json 可辨识「死于环境」而非「死于代码」，JDK/loop 可执行缺位同归此类
-            persist_run_environment(prepared, worktree)
+            # 蔚 2026-12-02 单2：reason 落盘——机器可读死因（此前 Reason: - 缺位）
+            persist_run_environment(prepared, worktree, reason=str(exc))
             _cleanup_failed_run_resources(prepared, worktree)
             raise
         except KeyboardInterrupt:
@@ -292,8 +293,8 @@ def execute_run(options: RunOptions) -> int:
             persist_run_interrupted(prepared, worktree)
             _cleanup_failed_run_resources(prepared, worktree)
             raise
-        except (OSError, UnicodeError, RuntimeError, ValueError):
-            persist_run_error(prepared, worktree)
+        except (OSError, UnicodeError, RuntimeError, ValueError) as exc:
+            persist_run_error(prepared, worktree, reason=str(exc))
             _cleanup_failed_run_resources(prepared, worktree)
             raise
     finally:

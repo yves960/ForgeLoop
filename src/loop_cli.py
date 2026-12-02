@@ -145,13 +145,16 @@ def print_run_list(limit: int = 20, status_filter: str | None = None) -> int:
     if not entries:
         print("[loop] no matching runs in the index")
         return 0
-    print(f"{'RUN ID':<40} {'STATUS':<10} {'CREATED':<20} PATH")
+    # 蔚 2026-12-02 单3：STATUS 列宽自适应——environment(11)/interrupted(11)/
+    # failed:abandoned(16) 等新终态此前被 <10+[:9] 截成 environme；按当前最长终态计算
+    status_w = max([10] + [len(entry.status) for _, entry in entries]) if entries else 10
+    print(f"{'RUN ID':<40} {'STATUS':<{status_w}} {'CREATED':<20} PATH")
     for run_id, entry in entries:
         # 1970 epoch 兜底只影响人读表格；--json 保持机器契约不变
         created = entry.created_at[:19]
         if created.startswith("1970"):
             created = "<mtime-unknown>"
-        print(f"{run_id[:39]:<40} {entry.status[:9]:<10} {created:<20} {entry.path}")
+        print(f"{run_id[:39]:<40} {entry.status:<{status_w}} {created:<20} {entry.path}")
     return 0
 
 
@@ -339,6 +342,9 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "_iteration":
         return run_iteration_cli(argv[1:])
+    # 蔚 2026-12-02 顺手：help 裸词给 -h 等价体验——新手第一输入不该吃 invalid choice
+    if argv and argv[0] == "help":
+        argv = ["-h"]
 
     parser = build_parser(cli_handlers())
     args = parser.parse_args(argv, namespace=CliArguments())
