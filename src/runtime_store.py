@@ -161,7 +161,12 @@ def list_run_index() -> dict[str, RunIndexEntry]:
     }
 
 
-_PRUNABLE_STATUSES = frozenset({"fail", "failed", "error", "missing", "failed:abandoned"})
+# 蔚 2026-12-08 单2：environment/noop/interrupted 补入——此前「30 天 gc 自然清」
+# 落空：索引积 5 条 environment 永驻（无 JDK 机器每轮验真 +2）。终态即 30 天
+# 可清，与 fail/error 同寿；running/pass 不动（活性与历史语义保持）。
+_PRUNABLE_STATUSES = frozenset(
+    {"fail", "failed", "error", "missing", "failed:abandoned", "environment", "noop", "interrupted"}
+)
 
 #: 蔚 11-03 工单#1：RUNNING 超过该天数视为僵尸（进程早死但索引永挂）
 ZOMBIE_RUNNING_DAYS = 7

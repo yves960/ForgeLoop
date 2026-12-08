@@ -66,6 +66,21 @@ def local_now() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc).astimezone()
 
 
+def _local_short(iso: str | None) -> str:
+    """蔚 2026-12-08 单4：UTC ISO → 本地 YYYY-MM-DD HH:MM——此前 status --list
+    的 CREATED 用 [:19] 切掉 +00:00，列表看似本地实为 UTC（与 --json 的
+    endedAt 本地 +08:00 差 8h 割裂）。--json 保留原始串不动。"""
+    if not iso:
+        return "?"
+    try:
+        parsed = dt.datetime.fromisoformat(str(iso))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=dt.timezone.utc)
+        return parsed.astimezone().strftime("%Y-%m-%d %H:%M")
+    except (ValueError, TypeError):
+        return str(iso)
+
+
 def cmd_run(args: CliArguments) -> int:
     known_profiles = (
         sorted(entry.name for entry in PROFILES_DIR.iterdir() if (entry / "profile.json").is_file())
@@ -151,8 +166,10 @@ def print_run_list(limit: int = 20, status_filter: str | None = None) -> int:
     print(f"{'RUN ID':<40} {'STATUS':<{status_w}} {'CREATED':<20} PATH")
     for run_id, entry in entries:
         # 1970 epoch 兜底只影响人读表格；--json 保持机器契约不变
-        created = entry.created_at[:19]
-        if created.startswith("1970"):
+        # 蔚 2026-12-08 单4：CREATED 本地短格式（YYYY-MM-DD HH:MM）——此前
+        # [:19] 切掉 +00:00，列表看似本地实为 UTC（与 --json endedAt 差 8h）
+        created = _local_short(entry.created_at)
+        if entry.created_at.startswith("1970"):
             created = "<mtime-unknown>"
         print(f"{run_id[:39]:<40} {entry.status:<{status_w}} {created:<20} {entry.path}")
     return 0

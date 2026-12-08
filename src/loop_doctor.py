@@ -162,26 +162,31 @@ def check_zombie_runs() -> CheckResult:
     """蔚 11-03 工单#1：RUNNING 超 7 天的僵尸计数——孤儿 run 永无出口的反面镜子。
     蔚 2026-12-02 单1：加 >1h WARN 档——新鲜尸体（1h-7d）此前 doctor 报 0✓ 假阴性
     安慰，与 status 的 ⚠ 活性提示分裂（同一具尸体两套口径）。标本：143.7h 悬挂。"""
+    # 蔚 2026-12-08 单1：僵尸行与 WARN 行独立并存——此前 stale 扫描包在
+    # if not zombies 分支里（3h 新鲜尸体 + 12 天僵尸并存时 WARN 行被遮蔽，
+    # 探针 A 实锤）；死代码过滤器一并删除（set(zombies) 在分支内恒空 +
+    # 字符串对元组永不相等——双无效，蔚连类型错配都挖出来了）
     zombies = find_zombie_runs()
-    if not zombies:
-        stale = [r for r in _stale_running_runs(1.0) if r not in set(zombies)]
-        if stale:
-            return CheckResult(
-                "zombie runs",
-                WARN,
-                f"{len(stale)} 个 RUNNING 超 1h 无终态（新鲜尸体——status 已带 ⚠ 活性提示同口径）："
-                + " ".join(stale[:3])
-                + (" …" if len(stale) > 3 else ""),
-            )
-    if not zombies:
-        return CheckResult("zombie runs", OK, "0（RUNNING 超 7 天）")
-    preview = ", ".join(run_id for run_id, _, _ in zombies[:3])
-    return CheckResult(
-        "zombie runs",
-        WARN,
-        f"{len(zombies)} 条 RUNNING 超 7 天（{preview}{'…' if len(zombies) > 3 else ''}）",
-        "loop gc --prune 转 failed:abandoned（保留历史与现场）",
-    )
+    zombie_ids = {z[0] for z in zombies}
+    stale = [r for r in _stale_running_runs(1.0) if r not in zombie_ids]
+    parts: list[str] = []
+    if zombies:
+        preview = ", ".join(run_id for run_id, _, _ in zombies[:3])
+        parts.append(f"{len(zombies)} 条 RUNNING 超 7 天（{preview}{'…' if len(zombies) > 3 else ''}）")
+    if stale:
+        parts.append(
+            f"{len(stale)} 个 RUNNING 超 1h 无终态（新鲜尸体——status ⚠ 同口径）："
+            + " ".join(stale[:3])
+            + (" …" if len(stale) > 3 else "")
+        )
+    if parts:
+        return CheckResult(
+            "zombie runs",
+            WARN,
+            "；".join(parts),
+            "loop gc --prune 转 failed:abandoned（保留历史与现场）" if zombies else "",
+        )
+    return CheckResult("zombie runs", OK, "0（超 7 天僵尸）/ 0（超 1h 新鲜尸体）")
 
 
 def run_doctor(repo_root: Path) -> list[CheckResult]:

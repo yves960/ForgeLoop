@@ -95,3 +95,81 @@ class MaxAgeParsingTestCase(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ── 蔚 2026-12-08 单3：check_zombie_runs 三档单测锁（先写红后修）──
+# 单1 的混合盲区（WARN 档被 if not zombies 遮蔽）正是零覆盖漏网——混合用例
+# 在单1 修复前红、修复后绿，锁死回归。
+
+
+def _mk_running_run(base, run_id: str, age_hours: float) -> dict:
+    """tmp_path 真 run 目录 + run.json{status: RUNNING}——derive_run_status
+    从磁盘读 run.json（裸路径 → missing → stale 扫描跳过）。"""
+    import datetime as dt
+    import json as _json
+
+    from runtime_store import RunIndexEntry
+
+    d = base / run_id
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "run.json").write_text(_json.dumps({"status": "RUNNING"}), encoding="utf-8")
+    created = (
+        dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=age_hours)
+    ).isoformat()
+    return {
+        run_id: RunIndexEntry(
+            path=str(d),
+            status="running",
+            created_at=created,
+            last_seen=created,
+        )
+    }
+
+
+def test_check_zombie_runs_warn_tier_only(monkeypatch, tmp_path):
+    """无僵尸 + 3h 新鲜尸体 → WARN 行（超 1h，status ⚠ 同口径）。"""
+    monkeypatch.setattr(loop_doctor, "find_zombie_runs", lambda: [])
+    monkeypatch.setattr(
+        loop_doctor,
+        "list_run_index",
+        lambda: _mk_running_run(tmp_path, "run-warn-3h", 3.0),
+    )
+    result = loop_doctor.check_zombie_runs()
+    assert result.state == loop_doctor.WARN
+    assert "超 1h" in result.detail
+    assert "run-warn-3h" in result.detail
+
+
+
+def test_check_zombie_runs_zombie_tier_only(monkeypatch):
+    """12 天僵尸 → 僵尸行（超 7 天 + gc 提示）。"""
+    monkeypatch.setattr(
+        loop_doctor,
+        "find_zombie_runs",
+        lambda: [("run-zombie-12d", "/tmp/runs/run-zombie-12d", "2026-11-26T00:00:00+00:00")],
+    )
+    monkeypatch.setattr(loop_doctor, "list_run_index", lambda: {})
+    result = loop_doctor.check_zombie_runs()
+    assert result.state == loop_doctor.WARN
+    assert "超 7 天" in result.detail
+    assert "run-zombie-12d" in result.detail
+
+
+def test_check_zombie_runs_mixed_both_tiers(monkeypatch, tmp_path):
+    """蔚 2026-12-08 单1：僵尸 + 3h 新鲜并存 → 两行同出——单1 修复前红
+    （WARN 档被 if not zombies 遮蔽，新鲜尸体不可见）。"""
+    monkeypatch.setattr(
+        loop_doctor,
+        "find_zombie_runs",
+        lambda: [("run-zombie-12d", "/tmp/runs/run-zombie-12d", "2026-11-26T00:00:00+00:00")],
+    )
+    monkeypatch.setattr(
+        loop_doctor,
+        "list_run_index",
+        lambda: _mk_running_run(tmp_path, "run-warn-3h", 3.0),
+    )
+    result = loop_doctor.check_zombie_runs()
+    assert result.state == loop_doctor.WARN
+    assert "超 7 天" in result.detail, "僵尸行应在场"
+    assert "超 1h" in result.detail, "WARN 行应在场（不被僵尸档遮蔽）"
+    assert "run-warn-3h" in result.detail, "新鲜尸体 id 应可见"
