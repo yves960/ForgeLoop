@@ -201,7 +201,9 @@ def render_status_report(request: StatusReportRequest) -> str:
         + str(record.get("maxIterations", "-")),
         "",
         "Last verifier:",
-        f"  {summary.test_totals or '(Verifier command output captured)'}",
+        # 蔚 2026-12-14 单3：占位分两档——ENVIRONMENT 终态根本没跑到 verifier
+        # （「输出已捕获」占位与下行「not available」自相矛盾）；跑了但未解析出另说
+        f"  {summary.test_totals or ('verifier 未抵达（ENVIRONMENT 终态）' if status.upper() == 'ENVIRONMENT' else '(verifier 跑了但未解析出输出)')}",
     ]
     if status == "FAIL" or summary.failure_details:
         lines.extend(("", "Failure:"))

@@ -9,21 +9,23 @@ from worktree_manager import WorktreeResult
 
 def _run_record_with_status(
     prepared: PreparedRun,
-    worktree: WorktreeResult,
+    worktree: WorktreeResult | None,
     status: str,
     reason: str | None = None,
 ) -> RunRecord:
+    # 蔚 2026-12-14 单4：worktree 可 None——环境预检前置后的早退终态（run 从未
+    # 触碰 worktree，字段留空）
     return RunRecord(
         runId=prepared.run_id,
         profileName=prepared.options.profile,
         test=prepared.test,
         repoRoot=str(prepared.repository.root),
-        worktreeRoot=str(worktree.root),
+        worktreeRoot=str(worktree.root) if worktree else "",
         moduleRel=prepared.repository.module_rel,
-        branch=worktree.branch,
-        sourceHead=worktree.source_head,
-        baseTree=worktree.baseline_tree,
-        baselineRef=worktree.baseline_ref,
+        branch=worktree.branch if worktree else "",
+        sourceHead=worktree.source_head if worktree else "",
+        baseTree=worktree.baseline_tree if worktree else "",
+        baselineRef=worktree.baseline_ref if worktree else None,
         runDir=str(prepared.run_dir),
         status=status,
         reason=reason,

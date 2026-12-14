@@ -269,6 +269,12 @@ def build_parser(handlers: CliHandlers) -> argparse.ArgumentParser:
         help="Emit a machine-readable status document (for the AICP bridge)",
     )
     _ = status.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="List entry cap (default 20; tail line declares omissions)",
+    )
+    _ = status.add_argument(
         "--list",
         dest="list_runs",
         action="store_true",

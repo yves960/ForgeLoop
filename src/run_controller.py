@@ -254,6 +254,24 @@ def _sigterm_as_interrupt(signum, frame) -> None:  # noqa: ANN001
 
 def execute_run(options: RunOptions) -> int:
     prepared = prepare_run(options)
+    # 蔚 2026-12-14 单4：JDK 预检前置（cheapest-first）——探测不依赖 worktree，
+    # 大仓 worktree 建拆非免费（小仓 0.49s 无感；真机日志序实证：worktree 创建
+    # →回收→才 ERROR JDK）。环境早退走 worktree=None 的 ENVIRONMENT 终态：
+    # run.json worktree 字段留空（run 从未触碰 worktree，无产物可回收）。
+    from loop_doctor import check_java_runtime
+
+    java_check = check_java_runtime()
+    if java_check.state != "✓":
+        persist_run_environment(
+            prepared,
+            None,
+            reason="JDK 缺位，run 不进迭代（doctor 同口径）："
+            + (java_check.detail or "JAVA_HOME / /usr/libexec/java_home / PATH 均无")
+            + "。fix: brew install --cask temurin@17 或设 JAVA_HOME",
+        )
+        # 退出码契约：原 raise 路径 = 1（蔚 12-02 验真「EXIT=1 直测」点名）——
+        # 早退路径显式 return 1（persist 返回 None，直穿会变 0）
+        return 1
     worktree = create_isolated_worktree(prepared)
     import signal
 
@@ -261,20 +279,9 @@ def execute_run(options: RunOptions) -> int:
     signal.signal(signal.SIGTERM, _sigterm_as_interrupt)
     try:
         try:
-            # 蔚 2026-11-26 N2：迭代前 JDK preflight（doctor 同源探测复用）。此前
-            # 环境失败被 verifier 判 TARGET_UT_FAILED 进 10 轮 agent 燃烧（83% CPU
-            # 修不可能绿的问题）——maven 口径修复带来的失败经济学回退。无 JDK 直接
-            # ENVIRONMENT 终态退出，不烧一轮。注意 raise 必须落在 except 守区内
-            # （首版放守区外：exit 1 对了但 persist+cleanup 双旁路，残留 1/1 实锤）。
-            from loop_doctor import check_java_runtime
-
-            java_check = check_java_runtime()
-            if java_check.state != "✓":
-                raise RunEnvironmentError(
-                    "JDK 缺位，run 不进迭代（doctor 同口径）："
-                    + (java_check.detail or "JAVA_HOME / /usr/libexec/java_home / PATH 均无")
-                    + "。fix: brew install --cask temurin@17 或设 JAVA_HOME"
-                )
+            # 蔚 2026-12-14 单4：JDK 检查已前置至 worktree 创建之前（见
+            # execute_run 头部）——11-26 N2 的燃烧经济学修复保留，顺序优化为
+            # cheapest-first。此守区仍兜其它 RunEnvironmentError 源（maven 等）。
             return _execute_active_run(prepared, worktree)
         except UnsafeRuntimePathError:
             return persist_unsafe_runtime(prepared, worktree)

@@ -119,7 +119,14 @@ def cmd_run(args: CliArguments) -> int:
 
 def cmd_status(args: CliArguments) -> int:
     if args.list_runs:
-        return print_run_list(status_filter=args.status_filter or None)
+        return print_run_list(limit=args.limit or 20, status_filter=args.status_filter or None)
+    # 蔚 2026-12-14 单1【P2】：无参裸调守卫——help 写「Omit with --list to browse
+    # runs」但守卫缺位：run_id=None 直穿 load_run_record → locate_run 拼
+    # PosixPath/None → 裸堆栈 TypeError。友好引导 + 非零退出（不裸奔堆栈）。
+    if args.run_id is None:
+        eprint("[loop] ERROR: status 需要 run_id（既无 run_id 也无 --list）")
+        eprint("        用法：loop status <run_id> | loop status --list [--limit N]")
+        return 2
     try:
         run_dir, meta = load_run_record(args.run_id)
     except RunNotFoundError:
@@ -156,6 +163,9 @@ def print_run_list(limit: int = 20, status_filter: str | None = None) -> int:
     if status_filter:
         wanted = status_filter.lower()
         entries = [item for item in entries if item[1].status == wanted]
+    # 蔚 2026-12-14 单2：截断声明——索引跨 21 条界后默认 20 条静默截断（最老
+    # pass run 隐身）；超限打尾行 + --limit 旗标。过滤先于截断的顺序不动。
+    total = len(entries)
     entries = entries[:limit]
     if not entries:
         print("[loop] no matching runs in the index")
@@ -172,6 +182,9 @@ def print_run_list(limit: int = 20, status_filter: str | None = None) -> int:
         if entry.created_at.startswith("1970"):
             created = "<mtime-unknown>"
         print(f"{run_id[:39]:<40} {entry.status:<{status_w}} {created:<20} {entry.path}")
+    if total > limit:
+        print(f"(showing {limit} of {total} —— --status 过滤 / gc --prune 收敛，或 --limit N 扩容)")
+
     return 0
 
 
