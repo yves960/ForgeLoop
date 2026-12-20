@@ -119,7 +119,14 @@ def cmd_run(args: CliArguments) -> int:
 
 def cmd_status(args: CliArguments) -> int:
     if args.list_runs:
-        return print_run_list(limit=args.limit or 20, status_filter=args.status_filter or None)
+        # 蔚 2026-12-20 单3：--limit 0 语义定死（显式无上限）——此前 or 20 的
+        # falsy 惯用法把 0 静默改写成默认 20；改 None-aware 默认
+        # 蔚 2026-12-20 单1【P2】：--json 透传——help 承诺 machine-readable 但
+        # list 路径曾静默无视（机器消费者零警告拿到人读表格）
+        effective_limit = args.limit if args.limit is not None else 20
+        return print_run_list(
+            limit=effective_limit, status_filter=args.status_filter or None, as_json=args.json
+        )
     # 蔚 2026-12-14 单1【P2】：无参裸调守卫——help 写「Omit with --list to browse
     # runs」但守卫缺位：run_id=None 直穿 load_run_record → locate_run 拼
     # PosixPath/None → 裸堆栈 TypeError。友好引导 + 非零退出（不裸奔堆栈）。
@@ -154,7 +161,15 @@ def cmd_status(args: CliArguments) -> int:
     return 0
 
 
-def print_run_list(limit: int = 20, status_filter: str | None = None) -> int:
+def print_run_list(
+    limit: int = 20, status_filter: str | None = None, as_json: bool = False
+) -> int:
+    # 蔚 2026-12-20 单2：负值拒绝——entries[:负数] 是 Python 负切片静默取前
+    # N-|limit| 条 + 尾行打胡话（showing -5 of 25），语义与字面双错；与
+    # 12-14 裸调守卫同口径（友好引导 + 非零退出）
+    if limit < 0:
+        eprint(f"[loop] ERROR: --limit 不能为负（收到 {limit}）——负切片语义错，请给 0（无上限）或正整数")
+        return 2
     entries = sorted(
         list_run_index().items(),
         key=lambda item: item[1].created_at,
@@ -166,9 +181,42 @@ def print_run_list(limit: int = 20, status_filter: str | None = None) -> int:
     # 蔚 2026-12-14 单2：截断声明——索引跨 21 条界后默认 20 条静默截断（最老
     # pass run 隐身）；超限打尾行 + --limit 旗标。过滤先于截断的顺序不动。
     total = len(entries)
+    # 蔚 2026-12-20 单3：--limit 0 = 显式无上限（此前 or 20 的 falsy 惯用法
+    # 静默改写 + [:0] 空切片陷阱——语义定死：0 展示全部）
+    if limit == 0:
+        limit = total
     entries = entries[:limit]
     if not entries:
+        if as_json:
+            print(
+                json.dumps(
+                    {"runs": [], "total": total, "limit": limit, "omitted": 0},
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 0
         print("[loop] no matching runs in the index")
+        return 0
+    if as_json:
+        # 蔚 2026-12-20 单1【P2】：list 的机器面——runs 数组 + total/limit/
+        # omitted 结构化字段：截断信息从人读尾行升级为机器字段，AICP bridge
+        # 可分页决策（created_at 原始 ISO——人读面才有 _local_short）
+        payload = {
+            "runs": [
+                {
+                    "run_id": run_id,
+                    "status": entry.status,
+                    "created_at": entry.created_at,
+                    "path": entry.path,
+                }
+                for run_id, entry in entries
+            ],
+            "total": total,
+            "limit": limit,
+            "omitted": max(0, total - len(entries)),
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
     # 蔚 2026-12-02 单3：STATUS 列宽自适应——environment(11)/interrupted(11)/
     # failed:abandoned(16) 等新终态此前被 <10+[:9] 截成 environme；按当前最长终态计算

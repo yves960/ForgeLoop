@@ -272,7 +272,7 @@ def build_parser(handlers: CliHandlers) -> argparse.ArgumentParser:
         "--limit",
         type=int,
         default=None,
-        help="List entry cap (default 20; tail line declares omissions)",
+        help="List entry cap (default 20; 0 = no limit; negative rejected with exit 2)",
     )
     _ = status.add_argument(
         "--list",
